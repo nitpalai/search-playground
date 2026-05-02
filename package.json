@@ -1,0 +1,13 @@
+{
+  "name": "search-playground",
+  "version": "1.0.0",
+  "scripts": {
+    "search": "bun run search.ts",
+    "bench": "bun run bench.ts",
+    "live": "bun run live.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "openai": "^4.100.0"
+  }
+}
