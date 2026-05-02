@@ -7,8 +7,6 @@
  *   bun bench.ts <query> [--runs N] [--mode hybrid|bm25|vector] [--reranker rrf|linear]
  */
 
-import * as path from "path";
-import { loadEnv } from "./src/lib/env.ts";
 import { parseArgs, getFlag } from "./src/lib/cli.ts";
 import { C, latencyColor } from "./src/lib/ansi.ts";
 import { computeStats } from "./src/lib/stats.ts";
@@ -20,8 +18,7 @@ import { LinearCombinationReranker } from "./src/rerankers/linear.ts";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const ENV_PATH = path.resolve(import.meta.dir, "../connect3/connect3/.env");
-const env = loadEnv(ENV_PATH);
+const env = process.env;
 
 const { positional, flags } = parseArgs(process.argv.slice(2));
 const query = positional.join(" ").trim();

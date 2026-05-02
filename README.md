@@ -75,7 +75,6 @@ search-playground/
     │   └── openai.ts   # OpenAI /embeddings (text-embedding-3-small/large)
     │
     └── lib/
-        ├── env.ts      # .env file loader
         ├── cli.ts      # CLI argument parser
         ├── stats.ts    # p50/p95/p99 helpers
         └── ansi.ts     # ANSI colours, bars, type-tag helpers
