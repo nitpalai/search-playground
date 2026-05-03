@@ -303,7 +303,8 @@ function nextSelectable(from: number, dir: 1 | -1, draft: Config): number {
 /** Strip ANSI escape codes to get the printable length of a string. */
 function visibleLen(s: string): number {
   // eslint-disable-next-line no-control-regex
-  return s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").length;
+  return s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+    .length;
 }
 
 function render() {
