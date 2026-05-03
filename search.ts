@@ -2,8 +2,12 @@
  * search.ts — one-shot CLI search
  *
  * Usage:
- *   bun search.ts <query> [--limit N] [--mode hybrid|bm25|vector] [--reranker rrf|linear]
+ *   bun search.ts <query> [--limit N] [--mode hybrid|bm25|vector|pgvector] [--vector openai|pgvector|off] [--reranker rrf|linear|cross-encoder] [--hyde]
  *
+ *  --mode pgvector            shorthand for --vector pgvector
+ *  --vector openai|pgvector|off  choose vector backend (overrides --mode)
+ *  --hyde                     enable HyDE query rewriting (pgvector only)
+ *  --reranker cross-encoder   LLM-based reranking after retrieval
  */
 
 import { parseArgs, getFlag } from "./src/lib/cli.ts";
@@ -11,8 +15,12 @@ import { C, TYPE_COLOR, typeTag, scoreBar } from "./src/lib/ansi.ts";
 import { SearchEngine } from "./src/engine.ts";
 import { Bm25Provider } from "./src/providers/keyword/bm25.ts";
 import { OpenAIVectorProvider } from "./src/providers/vector/openai.ts";
+import { PgVectorProvider } from "./src/providers/vector/pgvector.ts";
+import { OpenAIEmbedding } from "./src/embeddings/openai.ts";
 import { RRFReranker } from "./src/rerankers/rrf.ts";
 import { LinearCombinationReranker } from "./src/rerankers/linear.ts";
+import { CrossEncoderReranker } from "./src/rerankers/crossencoder.ts";
+import type { SearchProvider } from "./src/providers/base.ts";
 import type { RankedResult } from "./src/types.ts";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -24,10 +32,24 @@ const query = positional.join(" ").trim();
 const limit = parseInt(getFlag(flags, "--limit", "10"), 10);
 const mode = getFlag(flags, "--mode", "hybrid");
 const rerankerName = getFlag(flags, "--reranker", "rrf");
+const hyde = process.argv.includes("--hyde");
+
+// --vector openai|pgvector|off  overrides --mode for the vector backend
+const vectorFlag = flags.get("--vector"); // "openai" | "pgvector" | "off" | undefined
+const vectorBackend: "openai" | "pgvector" | false =
+  vectorFlag === "off"
+    ? false
+    : vectorFlag === "pgvector" || mode === "pgvector"
+      ? "pgvector"
+      : vectorFlag === "openai"
+        ? "openai"
+        : mode === "vector" || mode === "hybrid"
+          ? "openai"
+          : false;
 
 if (!query) {
   console.error(
-    'Usage: bun search.ts "<query>" [--limit N] [--mode hybrid|bm25|vector] [--reranker rrf|linear]',
+    'Usage: bun search.ts "<query>" [--limit N] [--mode hybrid|bm25|vector|pgvector] [--vector openai|pgvector|off] [--reranker rrf|linear|cross-encoder] [--hyde]',
   );
   process.exit(1);
 }
@@ -51,17 +73,40 @@ const openaiVector = new OpenAIVectorProvider({
   ],
 });
 
-const providers =
-  mode === "bm25"
-    ? [bm25]
-    : mode === "vector"
-      ? [openaiVector]
-      : [bm25, openaiVector];
+const pgvector = new PgVectorProvider({
+  supabaseUrl: env["NEXT_PUBLIC_SUPABASE_URL"]!,
+  supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
+  embeddingProvider: new OpenAIEmbedding({ apiKey: env["OPENAI_API_KEY"]! }),
+  rewriteQuery: hyde,
+  openaiApiKey: hyde ? env["OPENAI_API_KEY"]! : undefined,
+});
+
+const vectorProvider =
+  vectorBackend === "pgvector"
+    ? pgvector
+    : vectorBackend === "openai"
+      ? openaiVector
+      : null;
+
+const providers = (() => {
+  // bm25-only mode
+  if (mode === "bm25") return [bm25] as SearchProvider[];
+  // vector-only modes
+  if (mode === "vector" || mode === "pgvector") {
+    return (vectorProvider ? [vectorProvider] : [bm25]) as SearchProvider[];
+  }
+  // hybrid: bm25 + whatever vector backend is active
+  const list: SearchProvider[] = [bm25];
+  if (vectorProvider) list.push(vectorProvider);
+  return list;
+})();
 
 const reranker =
   rerankerName === "linear"
     ? new LinearCombinationReranker()
-    : new RRFReranker();
+    : rerankerName === "cross-encoder"
+      ? new CrossEncoderReranker({ apiKey: env["OPENAI_API_KEY"]! })
+      : new RRFReranker();
 
 const engine = new SearchEngine({ providers, reranker });
 
