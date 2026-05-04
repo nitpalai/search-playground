@@ -26,6 +26,7 @@ import {
 } from "./src/lib/ansi.ts";
 import { SearchEngine } from "./src/engine.ts";
 import { Bm25Provider } from "./src/providers/keyword/bm25.ts";
+import { FastEmbedBm25Provider } from "./src/providers/keyword/fastembed.ts";
 import { OpenAIVectorProvider } from "./src/providers/vector/openai.ts";
 import { PgVectorProvider } from "./src/providers/vector/pgvector.ts";
 import { OpenAIEmbedding } from "./src/embeddings/openai.ts";
@@ -51,6 +52,11 @@ function resolvedMode(c: Config) {
 
 function buildEngine(c: Config): SearchEngine {
   const bm25 = new Bm25Provider({
+    supabaseUrl: env["NEXT_PUBLIC_SUPABASE_URL"]!,
+    supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
+  });
+
+  const fastembed = new FastEmbedBm25Provider({
     supabaseUrl: env["NEXT_PUBLIC_SUPABASE_URL"]!,
     supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
   });
@@ -82,8 +88,11 @@ function buildEngine(c: Config): SearchEngine {
         ? openaiVector
         : null;
 
+  // @ts-ignore
+  const keywordProvider = c.providers.keyword === "fastembed" ? fastembed : bm25;
+
   const active = [];
-  if (c.providers.bm25) active.push(bm25);
+  if (c.providers.bm25) active.push(keywordProvider);
   if (vectorProvider) active.push(vectorProvider);
   if (active.length === 0) active.push(bm25);
 
@@ -147,6 +156,19 @@ const CONFIG_OPTIONS: OptionDef[] = [
         bm25: v === "bm25" || v === "hybrid",
       },
     }),
+  },
+  {
+    key: "providers.keyword",
+    label: "Keyword backend",
+    type: "cycle",
+    choices: ["bm25", "fastembed"],
+    // @ts-ignore
+    get: (c) => c.providers.keyword ?? "bm25",
+    set: (c, v) => ({
+      ...c,
+      providers: { ...c.providers, keyword: v as "bm25" | "fastembed" },
+    }),
+    disabled: (c) => resolvedMode(c) === "vector",
   },
   {
     key: "providers.vector",

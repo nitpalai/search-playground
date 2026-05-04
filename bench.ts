@@ -4,7 +4,7 @@
  * Runs a query N times and reports min/avg/p50/p95/p99/max latencies.
  *
  * Usage:
- *   bun bench.ts <query> [--runs N] [--mode hybrid|bm25|vector] [--reranker rrf|linear]
+ *   bun bench.ts <query> [--runs N] [--mode hybrid|bm25|fastembed|vector] [--reranker rrf|linear]
  */
 
 import { parseArgs, getFlag } from "./src/lib/cli.ts";
@@ -12,6 +12,7 @@ import { C, latencyColor } from "./src/lib/ansi.ts";
 import { computeStats } from "./src/lib/stats.ts";
 import { SearchEngine } from "./src/engine.ts";
 import { Bm25Provider } from "./src/providers/keyword/bm25.ts";
+import { FastEmbedBm25Provider } from "./src/providers/keyword/fastembed.ts";
 import { OpenAIVectorProvider } from "./src/providers/vector/openai.ts";
 import { RRFReranker } from "./src/rerankers/rrf.ts";
 import { LinearCombinationReranker } from "./src/rerankers/linear.ts";
@@ -40,6 +41,11 @@ const bm25 = new Bm25Provider({
   supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
 });
 
+const fastembed = new FastEmbedBm25Provider({
+  supabaseUrl: env["NEXT_PUBLIC_SUPABASE_URL"]!,
+  supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
+});
+
 const openaiVector = new OpenAIVectorProvider({
   apiKey: env["OPENAI_API_KEY"]!,
   stores: [
@@ -55,9 +61,11 @@ const openaiVector = new OpenAIVectorProvider({
 const providers =
   mode === "bm25"
     ? [bm25]
-    : mode === "vector"
-      ? [openaiVector]
-      : [bm25, openaiVector];
+    : mode === "fastembed"
+      ? [fastembed]
+      : mode === "vector"
+        ? [openaiVector]
+        : [bm25, openaiVector];
 
 const reranker =
   rerankerName === "linear"

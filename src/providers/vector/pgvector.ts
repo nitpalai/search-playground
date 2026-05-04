@@ -129,7 +129,7 @@ export class PgVectorProvider implements SearchProvider {
     return Promise.race([rewrite, timeout]);
   }
 
-  async search({ text }: SearchQuery): Promise<ProviderResponse> {
+  async search({ text, options }: SearchQuery): Promise<ProviderResponse> {
     const t0 = performance.now();
 
     const queryText = this.rewriteQuery ? await this.hydeRewrite(text) : text;

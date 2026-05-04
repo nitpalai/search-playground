@@ -2,10 +2,11 @@
  * search.ts — one-shot CLI search
  *
  * Usage:
- *   bun search.ts <query> [--limit N] [--mode hybrid|bm25|vector|pgvector] [--vector openai|pgvector|off] [--reranker rrf|linear|cross-encoder] [--hyde]
+ *   bun search.ts <query> [--limit N] [--mode hybrid|bm25|fastembed|vector|pgvector] [--vector openai|pgvector|off] [--keyword bm25|fastembed] [--reranker rrf|linear|cross-encoder] [--hyde]
  *
  *  --mode pgvector            shorthand for --vector pgvector
  *  --vector openai|pgvector|off  choose vector backend (overrides --mode)
+ *  --keyword bm25|fastembed   choose keyword backend (overrides --mode)
  *  --hyde                     enable HyDE query rewriting (pgvector only)
  *  --reranker cross-encoder   LLM-based reranking after retrieval
  */
@@ -14,6 +15,7 @@ import { parseArgs, getFlag } from "./src/lib/cli.ts";
 import { C, TYPE_COLOR, typeTag, scoreBar } from "./src/lib/ansi.ts";
 import { SearchEngine } from "./src/engine.ts";
 import { Bm25Provider } from "./src/providers/keyword/bm25.ts";
+import { FastEmbedBm25Provider } from "./src/providers/keyword/fastembed.ts";
 import { OpenAIVectorProvider } from "./src/providers/vector/openai.ts";
 import { PgVectorProvider } from "./src/providers/vector/pgvector.ts";
 import { OpenAIEmbedding } from "./src/embeddings/openai.ts";
@@ -31,6 +33,14 @@ const { positional, flags } = parseArgs(process.argv.slice(2));
 const query = positional.join(" ").trim();
 const limit = parseInt(getFlag(flags, "--limit", "10"), 10);
 const mode = getFlag(flags, "--mode", "hybrid");
+
+// --keyword bm25|fastembed  overrides --mode for the keyword backend
+const keywordFlag = flags.get("--keyword"); // "bm25" | "fastembed" | undefined
+const keywordBackend: "bm25" | "fastembed" =
+  keywordFlag === "fastembed" || mode === "fastembed"
+    ? "fastembed"
+    : "bm25";
+
 const rerankerName = getFlag(flags, "--reranker", "rrf");
 const hyde = process.argv.includes("--hyde");
 
@@ -49,7 +59,7 @@ const vectorBackend: "openai" | "pgvector" | false =
 
 if (!query) {
   console.error(
-    'Usage: bun search.ts "<query>" [--limit N] [--mode hybrid|bm25|vector|pgvector] [--vector openai|pgvector|off] [--reranker rrf|linear|cross-encoder] [--hyde]',
+    'Usage: bun search.ts "<query>" [--limit N] [--mode hybrid|bm25|fastembed|vector|pgvector] [--vector openai|pgvector|off] [--keyword bm25|fastembed] [--reranker rrf|linear|cross-encoder] [--hyde]',
   );
   process.exit(1);
 }
@@ -57,6 +67,11 @@ if (!query) {
 // ─── Wire up providers ────────────────────────────────────────────────────────
 
 const bm25 = new Bm25Provider({
+  supabaseUrl: env["NEXT_PUBLIC_SUPABASE_URL"]!,
+  supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
+});
+
+const fastembed = new FastEmbedBm25Provider({
   supabaseUrl: env["NEXT_PUBLIC_SUPABASE_URL"]!,
   supabaseKey: env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_OR_ANON_KEY"]!,
 });
@@ -89,14 +104,16 @@ const vectorProvider =
       : null;
 
 const providers = (() => {
-  // bm25-only mode
-  if (mode === "bm25") return [bm25] as SearchProvider[];
+  const kw = keywordBackend === "fastembed" ? fastembed : bm25;
+
+  // keyword-only modes
+  if (mode === "bm25" || mode === "fastembed") return [kw] as SearchProvider[];
   // vector-only modes
   if (mode === "vector" || mode === "pgvector") {
-    return (vectorProvider ? [vectorProvider] : [bm25]) as SearchProvider[];
+    return (vectorProvider ? [vectorProvider] : [kw]) as SearchProvider[];
   }
   // hybrid: bm25 + whatever vector backend is active
-  const list: SearchProvider[] = [bm25];
+  const list: SearchProvider[] = [kw];
   if (vectorProvider) list.push(vectorProvider);
   return list;
 })();
